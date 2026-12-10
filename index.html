@@ -4748,6 +4748,7 @@
                 saveToLocalStorage();
             }
             migrasiKategoriPagu2027();
+            seedAngkas2027JikaKosong();
             migrasiAutoKeluarStokCair();
             migrasiKeteranganAutoStokCair();
             populateCategoryDropdowns();
@@ -6054,6 +6055,63 @@
 
         function getTotalPaguRealisasi() {
             return getDaftarKodeRekeningAngkas().reduce((sum, kat) => sum + getPaguKategori(kat), 0);
+        }
+
+        // Anggaran Kas 2027 resmi (Excel Angkas New 2027). Dipakai sebagai nilai awal
+        // hanya jika perangkat belum punya data Angkas sama sekali.
+        const ANGKAS_2027_DEFAULT = {
+            "Belanja Insentif bagi KDH/WKDH atas Pemungutan Retribusi Jasa Usaha-Retribusi Pelayanan Tempat Rekreasi, Pariwisata, dan Olahraga": [1408300, 1408300, 1408300, 1408300, 1408300, 1408300, 1408300, 1408300, 1408300, 1408300, 1408300, 1408700],
+            "Belanja Bahan-Bahan Bangunan dan Konstruksi": [3500000, 3500000, 3500000, 3500000, 3500000, 3500000, 3500000, 3500000, 2000000, 2000000, 1064940, 0],
+            "Belanja Bahan-Bahan Kimia": [168000, 168000, 168000, 168000, 168000, 168000, 168000, 168000, 168000, 168000, 183500, 0],
+            "Belanja Bahan-Bahan Bakar dan Pelumas": [1080000, 1080000, 1080000, 1080000, 1080000, 1080000, 1080000, 1080000, 1080000, 1080000, 1080000, 859230],
+            "Belanja Bahan-Bahan Baku": [150000, 0, 0, 150000, 0, 0, 206050, 0, 0, 0, 0, 0],
+            "Belanja Bahan-Bahan/Bibit Tanaman": [495000, 495000, 495000, 495000, 495000, 495000, 495000, 495000, 495000, 495000, 529400, 0],
+            "Belanja Bahan-Isi Tabung Pemadam Kebakaran": [868200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            "Belanja Bahan-Isi Tabung Gas": [130000, 0, 0, 130000, 0, 0, 130000, 0, 130000, 0, 143200, 0],
+            "Belanja Suku Cadang-Suku Cadang Alat Kedokteran": [280000, 0, 0, 280000, 0, 0, 280000, 0, 0, 280000, 0, 0],
+            "Belanja Suku Cadang-Suku Cadang Alat Pertanian": [420000, 0, 0, 420000, 0, 0, 420000, 0, 0, 450000, 0, 0],
+            "Belanja Alat/Bahan untuk Kegiatan Kantor-Alat Tulis Kantor": [486000, 486000, 486000, 486000, 486000, 486000, 486000, 486000, 486000, 486000, 486000, 486000],
+            "Belanja Alat/Bahan untuk Kegiatan Kantor-Kertas dan Cover": [444600, 0, 0, 444600, 0, 0, 0, 0, 0, 0, 0, 0],
+            "Belanja Alat/Bahan untuk Kegiatan Kantor-Bahan Komputer": [300000, 0, 0, 310800, 0, 0, 0, 0, 0, 0, 0, 0],
+            "Belanja Alat/Bahan untuk Kegiatan Kantor-Perabot Kantor": [584000, 584000, 584000, 584000, 584000, 584000, 584000, 584000, 584000, 584000, 584000, 576000],
+            "Belanja Alat/Bahan untuk Kegiatan Kantor-Alat Listrik": [668000, 668000, 668000, 668000, 668000, 668000, 668000, 668000, 668000, 668000, 668000, 572900],
+            "Belanja Obat-Obatan-Obat": [100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 89730],
+            "Belanja Natura dan Pakan-Natura": [420000, 420000, 420000, 420000, 420000, 420000, 420000, 420000, 420000, 420000, 420000, 419200],
+            "Belanja Natura dan Pakan-Pakan": [250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000],
+            "Belanja Makanan dan Minuman Rapat": [450000, 0, 450000, 0, 450000, 450000, 450000, 0, 450000, 525000, 450000, 0],
+            "Belanja Makanan dan Minuman Jamuan Tamu": [0, 0, 0, 150000, 0, 0, 150000, 0, 0, 0, 0, 0],
+            "Belanja Makanan dan Minuman Aktivitas Lapangan": [375000, 375000, 375000, 375000, 375000, 1650000, 375000, 150000, 150000, 150000, 150000, 0],
+            "Honorarium Tim Pelaksana Kegiatan dan Sekretariat Tim Pelaksana Kegiatan": [3900000, 3900000, 3900000, 3900000, 3900000, 3900000, 3900000, 3900000, 3900000, 3900000, 3900000, 3900000],
+            "Belanja Jasa Tenaga Kesehatan": [750000, 0, 600000, 0, 0, 600000, 0, 0, 0, 0, 450000, 0],
+            "Belanja Jasa Tenaga Penanganan Prasarana dan Sarana Umum": [2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 1900000, 1500000, 1500000, 0, 0, 0],
+            "Belanja Jasa Tenaga Ahli": [2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 2000000, 1937855],
+            "Belanja Jasa Tenaga Kebersihan": [41307000, 41307000, 41307000, 41307000, 41307000, 41307000, 41307000, 41307000, 41307000, 41307000, 41307000, 41307000],
+            "Belanja Jasa Tenaga Keamanan (Penjaga Malam Kantor)": [7868000, 7868000, 7868000, 7868000, 7868000, 11618000, 7868000, 7868000, 7868000, 7868000, 7868000, 7868000],
+            "Belanja Pembayaran Pajak, Bea, dan Perizinan": [48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000],
+            "Belanja Lembur": [270000, 270000, 5100000, 270000, 270000, 270000, 270000, 240000, 240000, 240000, 240000, 240000],
+            "Belanja Iuran Jaminan Kesehatan bagi Non ASN": [2450000, 2450000, 2450000, 2450000, 2450000, 2450000, 2450000, 2450000, 2450000, 2450000, 2450000, 2450000],
+            "Belanja Iuran Jaminan Kecelakaan Kerja bagi Non ASN": [194336, 194333, 194333, 194333, 194333, 194333, 194333, 194333, 194333, 0, 0, 0],
+            "Belanja Iuran Jaminan Kematian bagi Non ASN": [355000, 355000, 355000, 355000, 355000, 355000, 355000, 355000, 355000, 355000, 355000, 355000],
+            "Belanja Jasa Konsultansi Lainnya-Jasa Konsultansi Lingkungan": [0, 0, 0, 75000000, 0, 0, 0, 0, 0, 0, 0, 0],
+            "Belanja Insentif bagi Pegawai Non ASN atas Pemungutan Retribusi Jasa Usaha-Tempat Rekreasi dan Olahraga": [665125, 665125, 665125, 665125, 665125, 665125, 665125, 665125, 665125, 665125, 665125, 665125],
+            "Belanja Jasa Kerja Sama Pemungutan Retribusi Jasa Usaha-Pelayanan Tempat Khusus Parkir": [0, 0, 0, 0, 0, 0, 0, 0, 0, 1000000, 0, 0],
+            "Belanja Jasa yang Diberikan kepada Masyarakat": [35000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        };
+
+        function seedAngkas2027JikaKosong() {
+            if (localStorage.getItem("anggarankuy_angkas_seed_2027_v1") === "1") return;
+            let stored = null;
+            try { stored = JSON.parse(localStorage.getItem("anggarankuy_angkas_db") || "null"); } catch (e) {}
+            let adaNilai = false;
+            if (Array.isArray(stored)) {
+                adaNilai = stored.some(v => Number(v) !== 0);
+            } else if (stored && typeof stored === "object") {
+                adaNilai = Object.values(stored).some(arr => Array.isArray(arr) && arr.some(v => Number(v) !== 0));
+            }
+            if (!adaNilai) {
+                localStorage.setItem("anggarankuy_angkas_db", JSON.stringify(ANGKAS_2027_DEFAULT));
+            }
+            localStorage.setItem("anggarankuy_angkas_seed_2027_v1", "1");
         }
 
         function getAngkasKategoriData() {
