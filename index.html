@@ -972,6 +972,28 @@
                     <div id="msgDataAkses" class="hidden"></div>
                 </div>
 
+                <!-- Backup & pemulihan seluruh data -->
+                <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+                    <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+                        <i class="fa-solid fa-box-archive text-pastel-dark"></i> Backup & Pulihkan Data
+                    </h3>
+                    <p class="text-xs text-slate-500 mt-1">Menyimpan seluruh data aplikasi (arsip belanja, pagu anggaran, Anggaran Kas, PAD, stok, kategori, penyedia, dan akun) dalam satu berkas. Data tersimpan per alamat website, jadi buka alamat yang sama seperti saat data diinput.</p>
+                    <div class="flex flex-wrap items-center gap-2 mt-4">
+                        <button onclick="eksporBackupLengkap()" class="px-4 py-2 bg-pastel-dark hover:bg-pastel-emerald text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-2">
+                            <i class="fa-solid fa-file-arrow-down"></i> Unduh Backup Lengkap (.json)
+                        </button>
+                        <label class="px-4 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg text-xs transition-colors flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-file-arrow-up"></i> Pulihkan Semua Data
+                            <input type="file" id="imporBackupLengkapInput" accept=".json,application/json" onchange="imporBackupLengkap(event)" class="hidden">
+                        </label>
+                        <label class="px-4 py-2 border border-pastel-emerald text-pastel-dark hover:bg-pastel-light font-semibold rounded-lg text-xs transition-colors flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-clock-rotate-left"></i> Pulihkan Angkas Saja
+                            <input type="file" id="imporAngkasBackupInput" accept=".json,application/json" onchange="imporAngkasDariBackup(event)" class="hidden">
+                        </label>
+                    </div>
+                    <div id="msgBackupData" class="hidden"></div>
+                </div>
+
                 <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                     <div class="bg-pastel-dark text-white px-4 py-3 flex items-center justify-between">
                         <h3 class="font-bold text-sm flex items-center gap-2">
@@ -2903,6 +2925,152 @@
                 if (input) input.value = "";
             };
             reader.readAsText(file);
+        }
+
+        // Backup lengkap seluruh data aplikasi (termasuk Anggaran Kas), bukan hanya akun.
+        const BACKUP_DATA_KEYS = [
+            "arsip_belanja_tidar",
+            "anggarankuy_angkas_db",
+            "custom_pagu_map_tidar",
+            "anggarankuy_kategori_pagu_2027_v1",
+            "anggarankuy_kategori_custom_tidar",
+            "anggarankuy_penyedia_custom_tidar",
+            "anggarankuy_pad_db",
+            "anggarankuy_pad_target",
+            "anggarankuy_stok_auto_cair_v1",
+            "anggarankuy_stok_auto_cair_v3",
+            "anggarankuy_users_db",
+            "anggarankuy_users_v2",
+            "anggarankuy_users_nip_2027_v1",
+            "anggarankuy_users_nip_xlsx_v1",
+            "anggarankuy_super_admin_v1",
+            "anggarankuy_admin_password",
+            "anggarankuy_akun_tunggal_v1"
+        ];
+
+        function eksporBackupLengkap() {
+            if (!isSuperAdminSession()) return;
+            const data = {};
+            BACKUP_DATA_KEYS.forEach(key => {
+                const value = localStorage.getItem(key);
+                if (value !== null) data[key] = value;
+            });
+            const isi = {
+                format: "anggarankuy-backup-lengkap",
+                versi: 1,
+                dieksporPada: new Date().toISOString(),
+                origin: location.origin,
+                data
+            };
+            try {
+                const blob = new Blob([JSON.stringify(isi, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `backup-anggarankuy-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showPengaturanMsg("msgBackupData", `Backup lengkap berhasil diunduh (${Object.keys(data).length} kelompok data, termasuk Anggaran Kas).`, "success");
+            } catch (e) {
+                showPengaturanMsg("msgBackupData", "Gagal mengunduh backup: " + e.message, "error");
+            }
+        }
+
+        function bacaBerkasBackup(file, onSukses) {
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const parsed = JSON.parse(String(e.target.result || ""));
+                    if (!parsed || parsed.format !== "anggarankuy-backup-lengkap" || !parsed.data || typeof parsed.data !== "object") {
+                        throw new Error("Berkas bukan backup lengkap AnggaranKuy.");
+                    }
+                    onSukses(parsed.data, parsed);
+                } catch (err) {
+                    showPengaturanMsg("msgBackupData", "Gagal membaca berkas backup: " + err.message, "error");
+                }
+            };
+            reader.onerror = function () {
+                showPengaturanMsg("msgBackupData", "Gagal membaca berkas backup.", "error");
+            };
+            reader.readAsText(file);
+        }
+
+        function imporBackupLengkap(event) {
+            if (!isSuperAdminSession()) return;
+            const input = event?.target;
+            const file = input?.files?.[0];
+            if (!file) return;
+            bacaBerkasBackup(file, (data) => {
+                const keys = Object.keys(data).filter(key => BACKUP_DATA_KEYS.includes(key) && typeof data[key] === "string");
+                if (!keys.length) {
+                    showPengaturanMsg("msgBackupData", "Berkas backup tidak berisi data aplikasi yang bisa dipulihkan.", "error");
+                    if (input) input.value = "";
+                    return;
+                }
+                if (!confirm(`Pulihkan ${keys.length} kelompok data dari backup?\n\nSeluruh data aplikasi di perangkat ini akan diganti dengan isi backup. Lanjutkan?`)) {
+                    if (input) input.value = "";
+                    return;
+                }
+                try {
+                    const sebelum = {};
+                    BACKUP_DATA_KEYS.forEach(key => {
+                        const value = localStorage.getItem(key);
+                        if (value !== null) sebelum[key] = value;
+                    });
+                    localStorage.setItem("anggarankuy_backup_sebelum_pulihkan", JSON.stringify({
+                        dieksporPada: new Date().toISOString(),
+                        origin: location.origin,
+                        data: sebelum
+                    }));
+                    keys.forEach(key => localStorage.setItem(key, data[key]));
+                    showPengaturanMsg("msgBackupData", `${keys.length} kelompok data berhasil dipulihkan. Halaman akan dimuat ulang...`, "success");
+                    setTimeout(() => location.reload(), 1200);
+                } catch (err) {
+                    showPengaturanMsg("msgBackupData", "Gagal memulihkan backup: " + err.message, "error");
+                }
+                if (input) input.value = "";
+            });
+        }
+
+        function imporAngkasDariBackup(event) {
+            if (!isSuperAdminSession()) return;
+            const input = event?.target;
+            const file = input?.files?.[0];
+            if (!file) return;
+            bacaBerkasBackup(file, (data) => {
+                const raw = data["anggarankuy_angkas_db"];
+                if (typeof raw !== "string") {
+                    showPengaturanMsg("msgBackupData", "Berkas backup tidak berisi data Anggaran Kas (Angkas).", "error");
+                    if (input) input.value = "";
+                    return;
+                }
+                let angkas;
+                try { angkas = JSON.parse(raw); } catch (e) { angkas = null; }
+                if (!angkas || typeof angkas !== "object") {
+                    showPengaturanMsg("msgBackupData", "Data Anggaran Kas di berkas backup tidak valid.", "error");
+                    if (input) input.value = "";
+                    return;
+                }
+                const total = Array.isArray(angkas)
+                    ? angkas.reduce((sum, v) => sum + (Number(v) || 0), 0)
+                    : Object.values(angkas).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.reduce((s, v) => s + (Number(v) || 0), 0) : 0), 0);
+                if (!confirm(`Pulihkan data Anggaran Kas dari backup?\n\nTotal Angkas di backup: ${formatIDR(total)}\nData Angkas di perangkat ini akan diganti. Lanjutkan?`)) {
+                    if (input) input.value = "";
+                    return;
+                }
+                try {
+                    const lama = localStorage.getItem("anggarankuy_angkas_db");
+                    if (lama !== null) localStorage.setItem("anggarankuy_backup_angkas_sebelum_pulihkan", lama);
+                    localStorage.setItem("anggarankuy_angkas_db", raw);
+                    renderAngkas();
+                    showPengaturanMsg("msgBackupData", `Data Anggaran Kas berhasil dipulihkan. Total: ${formatIDR(total)}.`, "success");
+                } catch (err) {
+                    showPengaturanMsg("msgBackupData", "Gagal memulihkan data Angkas: " + err.message, "error");
+                }
+                if (input) input.value = "";
+            });
         }
 
         function getSessionUser() {
