@@ -395,6 +395,19 @@
                         <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400 text-xs"></i>
                     </div>
 
+                    <div class="relative w-full sm:w-56">
+                        <input type="text" id="cariMetodeArsip" list="daftarMetodeBelanja" oninput="filterData()" placeholder="Cari metode belanja..." class="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-700 outline-none focus:ring-2 focus:ring-pastel-emerald">
+                        <datalist id="daftarMetodeBelanja">
+                            <option value="Belanja Langsung"></option>
+                            <option value="E-Purchasing"></option>
+                            <option value="Pengadaan Langsung"></option>
+                            <option value="Penunjukan Langsung"></option>
+                            <option value="Tender Cepat"></option>
+                            <option value="Tender"></option>
+                        </datalist>
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400 text-xs"></i>
+                    </div>
+
                     <button onclick="resetFilters()" title="Reset Filter" class="p-2.5 border border-slate-300 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors">
                         <i class="fa-solid fa-rotate-left"></i>
                     </button>
@@ -1790,9 +1803,9 @@
 
     <!-- Modal Input Barang Keluar -->
     <div id="keluarModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden">
             <div class="bg-amber-600 text-white px-5 py-3.5 flex items-center justify-between">
-                <h3 class="text-sm font-bold flex items-center gap-2">
+                <h3 id="judulKeluarModal" class="text-sm font-bold flex items-center gap-2">
                     <i class="fa-solid fa-minus-circle"></i> Input Barang Keluar
                 </h3>
                 <button onclick="closeKeluarModal()" class="text-amber-100 hover:text-white">
@@ -1808,23 +1821,31 @@
                     <span class="text-amber-900 font-semibold">Sisa Stok Fisik/Sistem Saat Ini:</span>
                     <span id="modalKeluarSisaStok" class="font-bold text-amber-900 text-sm"></span>
                 </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Jumlah Keluar *</label>
-                        <input type="number" id="inputKeluarJumlah" min="1" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none font-bold text-slate-800">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Keluar *</label>
-                        <input type="date" id="inputKeluarTanggal" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
-                    </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal Keluar *</label>
+                    <input type="date" id="inputKeluarTanggal" required class="w-full sm:w-56 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
+                    <p class="text-[10px] text-slate-500 mt-1">Satu tanggal bisa digunakan untuk beberapa divisi/keperluan.</p>
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Keterangan / Keperluan (Opsional)</label>
-                    <input type="text" id="inputKeluarKet" placeholder="Misal: Pemeliharaan taman" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <label class="block text-xs font-semibold text-slate-700">Rincian Pengeluaran *</label>
+                        <button type="button" id="btnTambahBarisKeluar" onclick="addKeluarRow()" class="text-[11px] bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors">
+                            <i class="fa-solid fa-plus"></i> Tambah Baris
+                        </button>
+                    </div>
+                    <div class="border border-slate-200 rounded-lg overflow-hidden">
+                        <div class="grid grid-cols-[90px_1fr_40px] gap-2 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                            <span>Jumlah</span>
+                            <span>Keterangan / Divisi</span>
+                            <span class="text-center">Aksi</span>
+                        </div>
+                        <div id="keluarRowsContainer" class="divide-y divide-slate-100 bg-white max-h-56 overflow-y-auto"></div>
+                    </div>
+                    <p id="keluarTotalInfo" class="text-[11px] text-slate-500 mt-2"></p>
                 </div>
                 <div class="pt-3 border-t border-slate-200 flex justify-end space-x-2">
                     <button type="button" onclick="closeKeluarModal()" class="px-3.5 py-1.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100">Batal</button>
-                    <button type="submit" class="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg text-xs transition-colors shadow-sm">Simpan Pengeluaran</button>
+                    <button type="submit" id="btnSimpanKeluar" class="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg text-xs transition-colors shadow-sm">Simpan Pengeluaran</button>
                 </div>
             </form>
         </div>
@@ -4694,9 +4715,14 @@
                                     ${entry.log.ket ? `<span class="text-slate-600 block text-[10px] italic">${entry.log.ket}</span>` : ''}
                                 </div>
                                 ${!isReadOnly && !entry.log.autoCair ? `
-                                <button onclick="deleteBarangKeluarLog(${entry.arcIdx}, ${entry.itemIdx}, ${entry.logIdx})" title="Hapus Pengeluaran Ini" class="text-rose-500 hover:text-rose-700 ml-2">
-                                    <i class="fa-solid fa-xmark"></i>
-                                </button>
+                                <span class="flex items-center gap-1 ml-2">
+                                    <button onclick="openEditKeluarLogModal(${entry.arcIdx}, ${entry.itemIdx}, ${entry.logIdx}, '${group.nama.replace(/'/g, "\'")}', ${sisaStok + Number(entry.log.jumlah || 0)}, '${group.volume}')" title="Edit Pengeluaran Ini" class="text-blue-500 hover:text-blue-700">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                    <button onclick="deleteBarangKeluarLog(${entry.arcIdx}, ${entry.itemIdx}, ${entry.logIdx})" title="Hapus Pengeluaran Ini" class="text-rose-500 hover:text-rose-700">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </span>
                                 ` : ''}
                             </div>
                         `;
@@ -4861,23 +4887,144 @@
 
         let activeArcIdx = null;
         let activeItemIdx = null;
+        let activeLogIdx = null;
+        let activeKeluarSisa = 0;
+        let activeKeluarVolume = "";
+
+        function setKeluarModalMode(mode) {
+            const edit = mode === "edit";
+            document.getElementById("judulKeluarModal").innerHTML = edit
+                ? '<i class="fa-solid fa-pen-to-square"></i> Edit Pengeluaran Barang'
+                : '<i class="fa-solid fa-minus-circle"></i> Input Barang Keluar';
+            document.getElementById("btnSimpanKeluar").textContent = edit ? "Simpan Perubahan" : "Simpan Pengeluaran";
+            const btnTambah = document.getElementById("btnTambahBarisKeluar");
+            if (btnTambah) btnTambah.style.display = edit ? "none" : "inline-flex";
+        }
+
+        function escapeKeluarAttr(value) {
+            return String(value ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/"/g, "&quot;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+        }
+
+        function updateKeluarTotalInfo() {
+            const info = document.getElementById("keluarTotalInfo");
+            if (!info) return;
+            const rows = getKeluarRows();
+            const total = rows.reduce((sum, r) => sum + (Number(r.jumlah) || 0), 0);
+            const sisa = Math.max(0, activeKeluarSisa - total);
+            const vol = activeKeluarVolume ? ` ${activeKeluarVolume}` : "";
+            info.innerHTML = `Total keluar: <span class="font-semibold text-slate-700">${total}${vol}</span> &bull; Sisa setelah simpan: <span class="font-semibold ${sisa < 0 ? 'text-rose-600' : 'text-emerald-700'}">${sisa}${vol}</span>`;
+        }
+
+        function addKeluarRow(jumlah = "", ket = "") {
+            const container = document.getElementById("keluarRowsContainer");
+            if (!container) return;
+            const row = document.createElement("div");
+            row.className = "keluar-row grid grid-cols-[90px_1fr_40px] gap-2 px-3 py-2 items-center";
+            row.innerHTML = `
+                <input type="number" min="1" value="${escapeKeluarAttr(jumlah)}" placeholder="0"
+                    class="keluar-jumlah w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-amber-500 outline-none font-semibold text-slate-800">
+                <input type="text" value="${escapeKeluarAttr(ket)}" placeholder="Contoh: Divisi Koleksi / Pemeliharaan"
+                    class="keluar-ket w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
+                <button type="button" onclick="removeKeluarRow(this)" title="Hapus baris"
+                    class="keluar-remove w-8 h-8 mx-auto flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            `;
+            container.appendChild(row);
+            row.querySelectorAll("input").forEach(inp => inp.addEventListener("input", updateKeluarTotalInfo));
+            syncKeluarRemoveButtons();
+            updateKeluarTotalInfo();
+        }
+
+        function removeKeluarRow(btn) {
+            const container = document.getElementById("keluarRowsContainer");
+            if (!container) return;
+            const rows = container.querySelectorAll(".keluar-row");
+            if (rows.length <= 1) return; // minimal 1 baris
+            const row = btn.closest(".keluar-row");
+            if (row) row.remove();
+            syncKeluarRemoveButtons();
+            updateKeluarTotalInfo();
+        }
+
+        function syncKeluarRemoveButtons() {
+            const container = document.getElementById("keluarRowsContainer");
+            if (!container) return;
+            const rows = container.querySelectorAll(".keluar-row");
+            const disable = rows.length <= 1;
+            rows.forEach(r => {
+                const btn = r.querySelector(".keluar-remove");
+                if (!btn) return;
+                btn.disabled = disable;
+                btn.classList.toggle("opacity-30", disable);
+                btn.classList.toggle("cursor-not-allowed", disable);
+            });
+        }
+
+        function getKeluarRows() {
+            const container = document.getElementById("keluarRowsContainer");
+            if (!container) return [];
+            return Array.from(container.querySelectorAll(".keluar-row")).map(row => ({
+                jumlah: Number(row.querySelector(".keluar-jumlah")?.value) || 0,
+                ket: (row.querySelector(".keluar-ket")?.value || "").trim()
+            }));
+        }
+
+        function renderKeluarRows(rows) {
+            const container = document.getElementById("keluarRowsContainer");
+            if (!container) return;
+            container.innerHTML = "";
+            const safeRows = (rows && rows.length) ? rows : [{ jumlah: 1, ket: "" }];
+            safeRows.forEach(r => addKeluarRow(r.jumlah, r.ket));
+            // addKeluarRow already updates totals; ensure final sync
+            syncKeluarRemoveButtons();
+            updateKeluarTotalInfo();
+        }
 
         function openKeluarModalCombined(aIdx, iIdx, namaBarang, sisaStokTotal, volumeStr) {
             activeArcIdx = aIdx;
             activeItemIdx = iIdx;
+            activeLogIdx = null;
+            activeKeluarSisa = Number(sisaStokTotal) || 0;
+            activeKeluarVolume = volumeStr || "";
+            setKeluarModalMode("baru");
 
             document.getElementById("modalKeluarNamaBarang").textContent = namaBarang;
             document.getElementById("modalKeluarSisaStok").textContent = `${sisaStokTotal} ${volumeStr}`;
-            document.getElementById("inputKeluarJumlah").value = 1;
-            document.getElementById("inputKeluarJumlah").max = sisaStokTotal;
             document.getElementById("inputKeluarTanggal").value = new Date().toISOString().split("T")[0];
-            document.getElementById("inputKeluarKet").value = "";
+            renderKeluarRows([{ jumlah: 1, ket: "" }]);
+
+            document.getElementById("keluarModal").classList.remove("hidden");
+        }
+
+        function openEditKeluarLogModal(aIdx, iIdx, lIdx, namaBarang, sisaStokTotal, volumeStr) {
+            if (isReadOnly) return;
+            const item = archives[aIdx] && archives[aIdx].items[iIdx];
+            const log = item && item.keluarLog && item.keluarLog[lIdx];
+            if (!log) return;
+
+            activeArcIdx = aIdx;
+            activeItemIdx = iIdx;
+            activeLogIdx = lIdx;
+            activeKeluarSisa = Number(sisaStokTotal) || 0;
+            activeKeluarVolume = volumeStr || "";
+            setKeluarModalMode("edit");
+
+            document.getElementById("modalKeluarNamaBarang").textContent = namaBarang;
+            document.getElementById("modalKeluarSisaStok").textContent = `${activeKeluarSisa} ${volumeStr}`;
+            document.getElementById("inputKeluarTanggal").value = log.tgl || new Date().toISOString().split("T")[0];
+            renderKeluarRows([{ jumlah: Number(log.jumlah || 0), ket: log.ket || "" }]);
 
             document.getElementById("keluarModal").classList.remove("hidden");
         }
 
         function closeKeluarModal() {
             document.getElementById("keluarModal").classList.add("hidden");
+            activeLogIdx = null;
         }
 
         function saveBarangKeluarLog(e) {
@@ -4887,27 +5034,56 @@
             const item = archives[activeArcIdx].items[activeItemIdx];
             if (!item.keluarLog) item.keluarLog = [];
 
-            const totalKeluar = item.keluarLog.reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
-            const sisaStok = Math.max(0, (item.jumlah || 0) - totalKeluar);
-
-            const inputJumlah = Number(document.getElementById("inputKeluarJumlah").value) || 0;
             const inputTanggal = document.getElementById("inputKeluarTanggal").value;
-            const inputKet = document.getElementById("inputKeluarKet").value.trim();
+            const rows = getKeluarRows().filter(r => (Number(r.jumlah) || 0) > 0 || (r.ket || "").trim() !== "");
 
-            if (inputJumlah <= 0) {
-                alert("Jumlah pengeluaran harus lebih dari 0!");
-                return;
-            }
-            if (inputJumlah > sisaStok) {
-                alert(`Jumlah pengeluaran (${inputJumlah}) melebihi sisa stok yang tersedia (${sisaStok})!`);
+            if (rows.length === 0) {
+                alert("Isi minimal satu baris pengeluaran.");
                 return;
             }
 
-            item.keluarLog.push({
-                tgl: inputTanggal,
-                jumlah: inputJumlah,
-                ket: inputKet
-            });
+            const invalid = rows.find(r => (Number(r.jumlah) || 0) <= 0);
+            if (invalid) {
+                alert("Jumlah pengeluaran pada setiap baris harus lebih dari 0.");
+                return;
+            }
+
+            const totalInput = rows.reduce((sum, r) => sum + (Number(r.jumlah) || 0), 0);
+
+            if (activeLogIdx !== null) {
+                // Mode edit: hanya 1 baris (log yang diedit)
+                const log = item.keluarLog[activeLogIdx];
+                if (!log) {
+                    closeKeluarModal();
+                    return;
+                }
+                const row = rows[0];
+                const totalTanpaLogIni = item.keluarLog.reduce((sum, l, idx) =>
+                    idx === activeLogIdx ? sum : sum + Number(l.jumlah || 0), 0);
+                const sisaStok = Math.max(0, (item.jumlah || 0) - totalTanpaLogIni);
+                if ((Number(row.jumlah) || 0) > sisaStok) {
+                    alert(`Jumlah pengeluaran (${row.jumlah}) melebihi sisa stok yang tersedia (${sisaStok})!`);
+                    return;
+                }
+                log.jumlah = Number(row.jumlah) || 0;
+                log.tgl = inputTanggal;
+                log.ket = row.ket || "";
+            } else {
+                // Mode baru: bisa banyak baris sekaligus (1 tanggal, beberapa divisi/keterangan)
+                const totalKeluar = item.keluarLog.reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
+                const sisaStok = Math.max(0, (item.jumlah || 0) - totalKeluar);
+                if (totalInput > sisaStok) {
+                    alert(`Total pengeluaran (${totalInput}) melebihi sisa stok yang tersedia (${sisaStok})!`);
+                    return;
+                }
+                rows.forEach(r => {
+                    item.keluarLog.push({
+                        tgl: inputTanggal,
+                        jumlah: Number(r.jumlah) || 0,
+                        ket: r.ket || ""
+                    });
+                });
+            }
 
             item.keluar = item.keluarLog.reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
 
@@ -5281,11 +5457,40 @@
             return recs.length > 0 && recs.every(r => String(r.link || '').trim()) ? "Lengkap" : "Belum Lengkap";
         }
 
+        function metodePemilihanDariTransaksi(trx) {
+            const hasil = [];
+            const tambah = m => {
+                const nilai = String(m || "").trim();
+                if (nilai && !hasil.includes(nilai)) hasil.push(nilai);
+            };
+            const recs = (trx && Array.isArray(trx._records)) ? trx._records : [];
+            recs.forEach(r => tambah(r.metodePemilihan));
+            if (!hasil.length && trx) tambah(trx.metodePemilihan);
+            return hasil;
+        }
+
+        function isiDaftarMetodeBelanja() {
+            const daftar = document.getElementById("daftarMetodeBelanja");
+            if (!daftar) return;
+            const sudahAda = Array.from(daftar.querySelectorAll("option")).map(o => o.value);
+            archives.forEach(arc => {
+                const metode = String(arc.metodePemilihan || "").trim();
+                if (metode && !sudahAda.includes(metode)) {
+                    const opt = document.createElement("option");
+                    opt.value = metode;
+                    daftar.appendChild(opt);
+                    sudahAda.push(metode);
+                }
+            });
+        }
+
         function filterData() {
+            isiDaftarMetodeBelanja();
             const filterKat = document.getElementById("filterKategori").value;
             const filterStatArsip = document.getElementById("filterStatusArsip").value;
             const cariPenyedia = String(document.getElementById("searchPenyediaArsip")?.value || "").trim().toLowerCase();
             const cariBruto = String(document.getElementById("cariBrutoArsip")?.value || "").replace(/[^\d]/g, "");
+            const cariMetode = String(document.getElementById("cariMetodeArsip")?.value || "").trim().toLowerCase();
 
             const filtered = getArsipTransaksiList().map(trx => Object.assign({}, trx, {
                 statusArsip: statusArsipDariTransaksi(trx)
@@ -5294,8 +5499,9 @@
                 const matchStatArsip = !filterStatArsip || trx.statusArsip === filterStatArsip;
                 const matchPenyedia = !cariPenyedia || String(trx.penyedia || "").toLowerCase().includes(cariPenyedia);
                 const matchBruto = !cariBruto || String(Math.round(Number(trx.nominal || 0))).includes(cariBruto);
+                const matchMetode = !cariMetode || metodePemilihanDariTransaksi(trx).some(m => m.toLowerCase().includes(cariMetode));
 
-                return matchKat && matchStatArsip && matchPenyedia && matchBruto;
+                return matchKat && matchStatArsip && matchPenyedia && matchBruto && matchMetode;
             });
 
             const banner = document.getElementById("categorySummaryBanner");
@@ -5327,6 +5533,8 @@
             if (searchPenyedia) searchPenyedia.value = "";
             const cariBruto = document.getElementById("cariBrutoArsip");
             if (cariBruto) cariBruto.value = "";
+            const cariMetode = document.getElementById("cariMetodeArsip");
+            if (cariMetode) cariMetode.value = "";
             filterData();
         }
 
