@@ -5027,12 +5027,40 @@
             activeLogIdx = null;
         }
 
+        // Total stok satu barang dihitung dari semua realisasi (arsip) dengan nama & kategori sama.
+        function getKeluarGroupStock(aIdx, iIdx) {
+            const item = archives[aIdx] && archives[aIdx].items ? archives[aIdx].items[iIdx] : null;
+            if (!item) return null;
+            const kategori = item.kategori || archives[aIdx].kategori || "Tanpa Kategori";
+            const nama = String(item.nama || "").trim().toLowerCase();
+            const sources = [];
+            let totalMasuk = 0;
+            let totalKeluar = 0;
+
+            archives.forEach((arc, ai) => {
+                (arc.items || []).forEach((it, ii) => {
+                    const katItem = it.kategori || arc.kategori || "Tanpa Kategori";
+                    if (katItem !== kategori || String(it.nama || "").trim().toLowerCase() !== nama) return;
+                    if (!it.keluarLog) it.keluarLog = [];
+                    if (it.keluar && it.keluarLog.length === 0) {
+                        it.keluarLog.push({ tgl: it.tglKeluar || "", jumlah: Number(it.keluar) || 0, ket: "Catatan terdahulu" });
+                    }
+                    totalMasuk += Number(it.jumlah || 0);
+                    totalKeluar += it.keluarLog.reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
+                    sources.push({ arcIdx: ai, itemIdx: ii, item: it });
+                });
+            });
+
+            return { item, totalMasuk, totalKeluar, sources };
+        }
+
         function saveBarangKeluarLog(e) {
             e.preventDefault();
             if (activeArcIdx === null || activeItemIdx === null) return;
 
-            const item = archives[activeArcIdx].items[activeItemIdx];
-            if (!item.keluarLog) item.keluarLog = [];
+            const grup = getKeluarGroupStock(activeArcIdx, activeItemIdx);
+            if (!grup) return;
+            const item = grup.item;
 
             const inputTanggal = document.getElementById("inputKeluarTanggal").value;
             const rows = getKeluarRows().filter(r => (Number(r.jumlah) || 0) > 0 || (r.ket || "").trim() !== "");
@@ -5058,9 +5086,7 @@
                     return;
                 }
                 const row = rows[0];
-                const totalTanpaLogIni = item.keluarLog.reduce((sum, l, idx) =>
-                    idx === activeLogIdx ? sum : sum + Number(l.jumlah || 0), 0);
-                const sisaStok = Math.max(0, (item.jumlah || 0) - totalTanpaLogIni);
+                const sisaStok = Math.max(0, grup.totalMasuk - (grup.totalKeluar - Number(log.jumlah || 0)));
                 if ((Number(row.jumlah) || 0) > sisaStok) {
                     alert(`Jumlah pengeluaran (${row.jumlah}) melebihi sisa stok yang tersedia (${sisaStok})!`);
                     return;
@@ -5070,8 +5096,7 @@
                 log.ket = row.ket || "";
             } else {
                 // Mode baru: bisa banyak baris sekaligus (1 tanggal, beberapa divisi/keterangan)
-                const totalKeluar = item.keluarLog.reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
-                const sisaStok = Math.max(0, (item.jumlah || 0) - totalKeluar);
+                const sisaStok = Math.max(0, grup.totalMasuk - grup.totalKeluar);
                 if (totalInput > sisaStok) {
                     alert(`Total pengeluaran (${totalInput}) melebihi sisa stok yang tersedia (${sisaStok})!`);
                     return;
@@ -5085,7 +5110,9 @@
                 });
             }
 
-            item.keluar = item.keluarLog.reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
+            grup.sources.forEach(s => {
+                s.item.keluar = (s.item.keluarLog || []).reduce((sum, l) => sum + Number(l.jumlah || 0), 0);
+            });
 
             saveToLocalStorage();
             renderKategoriStokTable();
