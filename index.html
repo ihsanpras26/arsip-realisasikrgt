@@ -206,6 +206,11 @@
                         <span>Stock Barang</span>
                     </button>
 
+                    <button id="tabBtnTracking" onclick="switchTab('tracking')" class="w-full text-left px-3 py-2.5 text-sm font-semibold border-l-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-all rounded-r-lg">
+                        <i class="fa-solid fa-route w-4 text-center"></i>
+                        <span>Tracking Dokumen</span>
+                    </button>
+
                     <button id="tabBtnArsip" onclick="switchTab('arsip')" class="w-full text-left px-3 py-2.5 text-sm font-semibold border-l-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-all rounded-r-lg">
                         <i class="fa-solid fa-box-archive w-4 text-center"></i>
                         <span>Arsip Belanja Digital</span>
@@ -320,6 +325,25 @@
                     <div id="dashKategori" class="space-y-4"></div>
                 </div>
             </div>
+        </div>
+
+        <!-- SECTION: TRACKING DOKUMEN -->
+        <div id="sectionTracking" class="hidden space-y-5 w-full">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800"><i class="fa-solid fa-route text-pastel-dark mr-2"></i>Tracking Dokumen Belanja</h2>
+                        <p class="text-xs text-slate-500 mt-1">Pantau nilai belanja per kategori dan status dokumen.</p>
+                    </div>
+                    <span id="trackingRoleInfo" class="text-xs rounded-full bg-pastel-light text-pastel-dark px-3 py-1 font-semibold"></span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
+                    <div class="rounded-xl bg-slate-50 p-4"><p class="text-xs text-slate-500">Jumlah Dokumen</p><p id="trackingCount" class="text-xl font-bold">0</p></div>
+                    <div class="rounded-xl bg-slate-50 p-4"><p class="text-xs text-slate-500">Total Semua Belanja</p><p id="trackingTotal" class="text-lg font-bold text-pastel-dark">Rp0</p></div>
+                    <div class="rounded-xl bg-slate-50 p-4"><p class="text-xs text-slate-500">Total Cair</p><p id="trackingCair" class="text-lg font-bold text-emerald-700">Rp0</p></div>
+                </div>
+            </div>
+            <div id="trackingList" class="space-y-3"></div>
         </div>
 
         <!-- SECTION 1: ARSIP BELANJA DIGITAL -->
@@ -4677,6 +4701,7 @@
             document.getElementById("sectionDashboard")?.classList.add("hidden");
             document.getElementById("sectionDashboardPenerimaan")?.classList.add("hidden");
             document.getElementById("sectionArsip").classList.add("hidden");
+            document.getElementById("sectionTracking")?.classList.add("hidden");
             document.getElementById("sectionRealisasi").classList.add("hidden");
             document.getElementById("sectionAngkas").classList.add("hidden");
             document.getElementById("sectionPenyedia").classList.add("hidden");
@@ -4691,7 +4716,7 @@
             const inactiveClass = "w-full text-left px-3 py-2.5 text-sm font-semibold border-l-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-2 transition-all rounded-r-lg";
             const activeClass = "w-full text-left px-3 py-2.5 text-sm font-bold border-l-2 border-pastel-dark text-pastel-dark bg-pastel-light/70 flex items-center gap-2 transition-all rounded-r-lg";
 
-            ["tabBtnDashboard", "tabBtnDashboardPenerimaan", "tabBtnArsip", "tabBtnLaporanKeuangan", "tabBtnKategori", "tabBtnPadHarian", "tabBtnPadBulanan", "tabBtnPadTahunan", "tabBtnRekapKunjungan"].forEach(id => {
+            ["tabBtnDashboard", "tabBtnDashboardPenerimaan", "tabBtnArsip", "tabBtnTracking", "tabBtnLaporanKeuangan", "tabBtnKategori", "tabBtnPadHarian", "tabBtnPadBulanan", "tabBtnPadTahunan", "tabBtnRekapKunjungan"].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.className = inactiveClass;
             });
@@ -4707,6 +4732,10 @@
             } else if (tabName === "arsip") {
                 document.getElementById("sectionArsip").classList.remove("hidden");
                 document.getElementById("tabBtnArsip").className = activeClass;
+            } else if (tabName === "tracking") {
+                document.getElementById("sectionTracking").classList.remove("hidden");
+                document.getElementById("tabBtnTracking").className = activeClass;
+                renderTrackingDokumen();
             } else if (tabName === "laporanKeuangan") {
                 document.getElementById("tabBtnLaporanKeuangan").className = activeClass;
                 switchLaporanSubTab(currentLaporanSubTab);
@@ -4772,6 +4801,7 @@
             if (!document.getElementById("sectionDashboard")?.classList.contains("hidden")) {
                 renderDashboard();
             }
+            if (!document.getElementById("sectionTracking")?.classList.contains("hidden")) renderTrackingDokumen();
         }
 
         function renderKategoriStokTable() {
@@ -7808,6 +7838,58 @@
             filterData();
             renderBulananSection();
         }
+        // Tracking dokumen: status disimpan bersama transaksi dan hanya dapat diubah administrator.
+        function getTrackingStatus(trx) {
+            const status = trx?._records?.[0]?.trackingStatus || "Draft";
+            return ["Draft", "Proses Bendahara", "Cair"].includes(status) ? status : "Draft";
+        }
+
+        function ubahStatusTracking(idx, statusBaru) {
+            if (isReadOnly || !["Draft", "Proses Bendahara", "Cair"].includes(statusBaru)) return;
+            const list = groupArchivesToTransaksi(archives.map((item, i) => ({...item, _originalIndex:i})));
+            const trx = list[idx];
+            if (!trx) return;
+            trx._records.forEach(record => { record.trackingStatus = statusBaru; });
+            saveToLocalStorage();
+            renderTrackingDokumen();
+        }
+
+        function renderTrackingDokumen() {
+            const container = document.getElementById("trackingList");
+            if (!container) return;
+            const list = groupArchivesToTransaksi(archives.map((item, i) => ({...item, _originalIndex:i})));
+            const total = list.reduce((sum, trx) => sum + Number(trx.nominal || 0), 0);
+            const totalCair = list.filter(trx => getTrackingStatus(trx) === "Cair")
+                .reduce((sum, trx) => sum + Number(trx.nominal || 0), 0);
+            document.getElementById("trackingCount").textContent = list.length;
+            document.getElementById("trackingTotal").textContent = formatIDR(total);
+            document.getElementById("trackingCair").textContent = formatIDR(totalCair);
+            document.getElementById("trackingRoleInfo").textContent = isReadOnly ? "Akses: Lihat saja" : "Akses: Administrator";
+            if (!list.length) {
+                container.innerHTML = '<div class="bg-white rounded-xl border p-8 text-center text-sm text-slate-400">Belum ada dokumen belanja.</div>';
+                return;
+            }
+            container.innerHTML = list.map((trx, idx) => {
+                const status = getTrackingStatus(trx);
+                const perKategori = (trx.rincianKategori || []).map(r =>
+                    `<div class="flex justify-between gap-3 text-xs py-1 border-b border-slate-100"><span class="text-slate-600">${padEscape(r.kategori || trx.kategori)}</span><strong class="whitespace-nowrap">${formatIDR(r.nominal || 0)}</strong></div>`
+                ).join("");
+                const statusUI = isReadOnly
+                    ? `<span class="inline-flex rounded-full px-3 py-1 text-xs font-bold ${status === "Cair" ? "bg-emerald-50 text-emerald-700" : status === "Proses Bendahara" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}">${status}</span>`
+                    : `<select onchange="ubahStatusTracking(${idx}, this.value)" class="text-xs font-semibold rounded-lg border border-slate-300 px-3 py-2 bg-white"><option ${status==="Draft"?"selected":""}>Draft</option><option ${status==="Proses Bendahara"?"selected":""}>Proses Bendahara</option><option ${status==="Cair"?"selected":""}>Cair</option></select>`;
+                return `<article class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+                    <div class="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                        <div class="flex gap-3"><span class="w-8 h-8 shrink-0 rounded-lg bg-pastel-light text-pastel-dark flex items-center justify-center font-bold text-sm">${idx+1}</span>
+                            <div><h3 class="font-bold text-sm text-slate-800">${padEscape(trx.penyedia || trx._records[0]?.items?.[0]?.nama || "Belanja")}</h3>
+                            <p class="text-[11px] text-slate-500 mt-1">${padEscape(trx.tanggal || "-")} · ${trx._records.length} data kategori</p></div>
+                        </div>
+                        <div class="flex items-center gap-3">${statusUI}<div class="text-right"><p class="text-[10px] text-slate-500">Total Belanja</p><p class="font-bold text-pastel-dark">${formatIDR(trx.nominal)}</p></div></div>
+                    </div>
+                    <div class="mt-3 pt-2 border-t border-slate-100">${perKategori}<div class="flex justify-between pt-2 text-sm font-bold"><span>Total Belanja</span><span>${formatIDR(trx.nominal)}</span></div></div>
+                </article>`;
+            }).join("");
+        }
+
         function renderBulananSection() {
             const container = document.getElementById("bulananKategoriContainer");
             const selectKat = document.getElementById("selectKategoriBulanan");
@@ -7988,6 +8070,19 @@
             XLSX.utils.book_append_sheet(wb, ws, "Belanja Bulanan");
             XLSX.writeFile(wb, `Rekap_Belanja_${labelBulan}_Kebun_Raya_Gunung_Tidar.xlsx`);
         }
+
+        window.addEventListener("storage", function(event) {
+            if (event.key === "arsip_belanja_tidar" && event.newValue) {
+                try {
+                    archives = JSON.parse(event.newValue);
+                    populateCategoryDropdowns();
+                    updateStats();
+                    filterData();
+                    if (!document.getElementById("sectionTracking")?.classList.contains("hidden")) renderTrackingDokumen();
+                    if (!document.getElementById("sectionBulanan")?.classList.contains("hidden")) renderBulananSection();
+                } catch (e) { console.warn("Sinkronisasi tab gagal", e); }
+            }
+        });
 
         window.onload = function() {
             migrasiAksesPengguna();
