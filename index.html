@@ -122,6 +122,11 @@
             </div>
 
             <div class="flex items-center space-x-3">
+                <button type="button" id="cloudSyncBadge" onclick="sinkronkanDariCloud(true)" title="Status sinkronisasi cloud Supabase — klik untuk tarik data terbaru" class="hidden sm:inline-flex items-center gap-1.5 bg-pastel-dark/50 hover:bg-white/10 text-pastel-light text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border border-pastel-mint/25 transition-all">
+                    <i id="cloudSyncIcon" class="fa-solid fa-cloud text-pastel-mint text-xs"></i>
+                    <span id="cloudSyncLabel">Cloud...</span>
+                </button>
+
                 <!-- Pilih modul setelah login -->
                 <div id="headerModuleSwitch" class="hidden items-center bg-pastel-dark/40 rounded-xl border border-pastel-mint/20 p-0.5">
                     <button type="button" id="headerModulPengeluaran" onclick="gantiModul('pengeluaran')" class="text-[10px] font-semibold px-2.5 py-1.5 rounded-lg text-pastel-light hover:bg-white/10 transition-all">Pengeluaran</button>
@@ -994,6 +999,26 @@
                         </label>
                     </div>
                     <div id="msgDataAkses" class="hidden"></div>
+                </div>
+
+                <!-- Sinkronisasi Cloud Supabase -->
+                <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+                            <i class="fa-solid fa-cloud-arrow-up text-pastel-dark"></i> Sinkronisasi Cloud (Supabase)
+                        </h3>
+                        <span id="cloudSyncStatusPill" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Memeriksa koneksi...</span>
+                    </div>
+                    <p id="cloudSyncDetail" class="text-xs text-slate-500 mt-1">Menyinkronkan seluruh data aplikasi secara otomatis ke database Supabase agar dapat diakses dari berbagai perangkat secara real-time.</p>
+                    <div class="flex flex-wrap items-center gap-2 mt-4">
+                        <button type="button" onclick="sinkronkanDariCloud(true)" class="px-4 py-2 bg-pastel-dark hover:bg-pastel-emerald text-white font-semibold rounded-lg text-xs transition-colors flex items-center gap-2">
+                            <i class="fa-solid fa-rotate"></i> Tarik Data dari Cloud
+                        </button>
+                        <button type="button" onclick="kirimSemuaDataKeCloud(true)" class="px-4 py-2 border border-pastel-emerald text-pastel-dark hover:bg-pastel-light font-semibold rounded-lg text-xs transition-colors flex items-center gap-2">
+                            <i class="fa-solid fa-cloud-arrow-up"></i> Kirim Data Lokal ke Cloud
+                        </button>
+                    </div>
+                    <div id="msgCloudSync" class="hidden"></div>
                 </div>
 
                 <!-- Backup & pemulihan seluruh data -->
@@ -2955,12 +2980,16 @@
         const BACKUP_DATA_KEYS = [
             "arsip_belanja_tidar",
             "anggarankuy_angkas_db",
+            "anggarankuy_angkas_seed_2027_v1",
             "custom_pagu_map_tidar",
             "anggarankuy_kategori_pagu_2027_v1",
             "anggarankuy_kategori_custom_tidar",
             "anggarankuy_penyedia_custom_tidar",
             "anggarankuy_pad_db",
             "anggarankuy_pad_target",
+            "anggarankuy_pad_target_masuk",
+            "anggarankuy_pad_target_parkir",
+            "anggarankuy_rekap_kunjungan",
             "anggarankuy_stok_auto_cair_v1",
             "anggarankuy_stok_auto_cair_v3",
             "anggarankuy_users_db",
@@ -8084,6 +8113,361 @@
             }
         });
 
+        // ============================================================
+        // SINKRONISASI CLOUD SUPABASE (melalui Vercel API /api/sync)
+        // ============================================================
+        const CLOUD_SYNC_ENDPOINT = "/api/sync";
+        const CLOUD_SYNC_KEYS = new Set(BACKUP_DATA_KEYS);
+        const _nativeSetItem = Storage.prototype.setItem;
+        const _nativeRemoveItem = Storage.prototype.removeItem;
+
+        let cloudSyncReady = false;
+        let isApplyingCloudData = false;
+        let cloudSyncLastAt = 0;
+        let cloudPushTimer = null;
+        let cloudPushInFlight = false;
+        const pendingCloudUpserts = new Map();
+        const pendingCloudDeletes = new Set();
+
+        function isCloudViewOnly() {
+            return new URLSearchParams(window.location.search).get("viewOnly") === "true";
+        }
+
+        function isCloudSyncSupported() {
+            return window.location.protocol === "http:" || window.location.protocol === "https:";
+        }
+
+        function formatJamSync(isoOrTs) {
+            try {
+                const d = isoOrTs ? new Date(isoOrTs) : new Date();
+                if (isNaN(d.getTime())) return "";
+                return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            } catch (e) {
+                return "";
+            }
+        }
+
+        function setCloudSyncUI(state, label, detailText) {
+            const badge = document.getElementById("cloudSyncBadge");
+            const icon = document.getElementById("cloudSyncIcon");
+            const labelEl = document.getElementById("cloudSyncLabel");
+            const pill = document.getElementById("cloudSyncStatusPill");
+            const detail = document.getElementById("cloudSyncDetail");
+
+            const pillStyles = {
+                ok: "bg-emerald-100 text-emerald-700",
+                syncing: "bg-sky-100 text-sky-700",
+                warn: "bg-amber-100 text-amber-800",
+                error: "bg-rose-100 text-rose-700",
+                local: "bg-slate-100 text-slate-600"
+            };
+            const iconStyles = {
+                ok: "fa-solid fa-cloud text-emerald-300 text-xs",
+                syncing: "fa-solid fa-arrows-rotate fa-spin text-sky-300 text-xs",
+                warn: "fa-solid fa-triangle-exclamation text-amber-300 text-xs",
+                error: "fa-solid fa-circle-exclamation text-rose-300 text-xs",
+                local: "fa-solid fa-hard-drive text-slate-300 text-xs"
+            };
+
+            if (badge && labelEl) {
+                labelEl.textContent = label;
+                if (icon) icon.className = iconStyles[state] || iconStyles.local;
+                if (detailText) badge.title = detailText;
+            }
+            if (pill) {
+                pill.textContent = label;
+                pill.className = `text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${pillStyles[state] || pillStyles.local}`;
+            }
+            if (detail && detailText) {
+                detail.textContent = detailText;
+            }
+        }
+
+        function getCurrentCloudActor() {
+            const s = getSessionUser();
+            if (!s) return "anonymous";
+            return String(s.name || s.nip || s.username || "user").slice(0, 120);
+        }
+
+        function refreshAllViewsAfterCloudSync() {
+            try {
+                const storedData = localStorage.getItem("arsip_belanja_tidar");
+                if (storedData) {
+                    const parsed = JSON.parse(storedData);
+                    if (Array.isArray(parsed)) archives = parsed;
+                }
+            } catch (e) {
+                console.warn("Gagal memuat ulang arsip dari cloud", e);
+            }
+            try { populateCategoryDropdowns(); } catch (e) {}
+            try { populatePenyediaOptions(); } catch (e) {}
+            try { updateStats(); } catch (e) {}
+            try { filterData(); } catch (e) {}
+            try { renderDashboard(); } catch (e) {}
+            try { renderRealisasiTable(); } catch (e) {}
+            try { renderAngkas(); } catch (e) {}
+            try { renderPadAll(); } catch (e) {}
+            try { renderRekapKunjungan(); } catch (e) {}
+            try { renderUsersTable(); } catch (e) {}
+            try {
+                if (!document.getElementById("sectionPenyedia")?.classList.contains("hidden")) renderPenyediaTable();
+                if (!document.getElementById("sectionBulanan")?.classList.contains("hidden")) renderBulananSection();
+                if (!document.getElementById("sectionTracking")?.classList.contains("hidden")) renderTrackingDokumen();
+            } catch (e) {}
+        }
+
+        function scheduleCloudPush() {
+            if (!cloudSyncReady || isCloudViewOnly() || !isCloudSyncSupported()) return;
+            if (cloudPushTimer) clearTimeout(cloudPushTimer);
+            cloudPushTimer = setTimeout(() => {
+                cloudPushTimer = null;
+                flushCloudQueue(false);
+            }, 400);
+        }
+
+        async function flushCloudQueue(useKeepalive) {
+            if (!cloudSyncReady || isCloudViewOnly() || !isCloudSyncSupported()) return;
+            if (cloudPushInFlight && !useKeepalive) return;
+            if (pendingCloudUpserts.size === 0 && pendingCloudDeletes.size === 0) return;
+
+            const items = Array.from(pendingCloudUpserts.entries()).map(([key, value]) => ({ key, value }));
+            const deletes = Array.from(pendingCloudDeletes.values());
+            pendingCloudUpserts.clear();
+            pendingCloudDeletes.clear();
+
+            cloudPushInFlight = true;
+            setCloudSyncUI("syncing", "Menyimpan...", "Menyimpan perubahan ke cloud Supabase...");
+
+            try {
+                if (items.length > 0) {
+                    const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ items, updatedBy: getCurrentCloudActor() }),
+                        keepalive: !!useKeepalive
+                    });
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok || !json.ok) {
+                        throw new Error(json.message || `HTTP ${res.status}`);
+                    }
+                }
+                if (deletes.length > 0) {
+                    const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+                        method: "DELETE",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ keys: deletes }),
+                        keepalive: !!useKeepalive
+                    });
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok || !json.ok) {
+                        throw new Error(json.message || `HTTP ${res.status}`);
+                    }
+                }
+                cloudSyncLastAt = Date.now();
+                const jam = formatJamSync(cloudSyncLastAt);
+                setCloudSyncUI("ok", "Cloud Tersinkron", `Terakhir tersimpan ke Supabase pukul ${jam}.`);
+            } catch (err) {
+                items.forEach(({ key, value }) => {
+                    if (!pendingCloudUpserts.has(key)) pendingCloudUpserts.set(key, value);
+                });
+                deletes.forEach((key) => pendingCloudDeletes.add(key));
+                setCloudSyncUI("error", "Gagal Sinkron", `Gagal menyimpan ke Supabase: ${err.message}. Perubahan tetap aman di browser lokal.`);
+                console.warn("Cloud push gagal:", err);
+            } finally {
+                cloudPushInFlight = false;
+                if (pendingCloudUpserts.size > 0 || pendingCloudDeletes.size > 0) {
+                    if (!useKeepalive) {
+                        setTimeout(() => flushCloudQueue(false), 5000);
+                    }
+                }
+            }
+        }
+
+        async function kirimSemuaDataKeCloud(manual) {
+            if (!isCloudSyncSupported()) {
+                if (manual) showPengaturanMsg("msgCloudSync", "Sinkronisasi cloud hanya tersedia saat aplikasi dibuka melalui alamat web (Vercel).", "error");
+                return false;
+            }
+            if (isCloudViewOnly()) {
+                if (manual) showPengaturanMsg("msgCloudSync", "Mode lihat saja tidak dapat mengirim perubahan ke cloud.", "error");
+                return false;
+            }
+            if (manual && !bisaKelolaAkun(getSessionUser())) {
+                showPengaturanMsg("msgCloudSync", "Hanya pengguna dengan akses Admin yang dapat mengirim seluruh data lokal ke cloud.", "error");
+                return false;
+            }
+            if (manual && !confirm("Kirim seluruh data aplikasi dari browser ini ke Supabase?\n\nData di cloud akan diperbarui mengikuti data lokal di perangkat ini. Lanjutkan?")) {
+                return false;
+            }
+
+            const data = {};
+            BACKUP_DATA_KEYS.forEach((key) => {
+                const value = localStorage.getItem(key);
+                if (value !== null) data[key] = value;
+            });
+
+            if (Object.keys(data).length === 0) {
+                if (manual) showPengaturanMsg("msgCloudSync", "Tidak ada data lokal untuk dikirim ke cloud.", "error");
+                return false;
+            }
+
+            setCloudSyncUI("syncing", "Mengunggah...", "Mengirim seluruh data lokal ke Supabase...");
+            try {
+                const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ data, updatedBy: getCurrentCloudActor() })
+                });
+                const json = await res.json().catch(() => ({}));
+                if (json.code === "TABLE_MISSING") {
+                    cloudSyncReady = false;
+                    setCloudSyncUI("warn", "Tabel Belum Siap", json.message);
+                    if (manual) showPengaturanMsg("msgCloudSync", json.message, "error");
+                    return false;
+                }
+                if (!res.ok || !json.ok) {
+                    throw new Error(json.message || `HTTP ${res.status}`);
+                }
+                cloudSyncReady = true;
+                cloudSyncLastAt = Date.now();
+                const jam = formatJamSync(cloudSyncLastAt);
+                setCloudSyncUI("ok", "Cloud Tersinkron", `${json.saved || Object.keys(data).length} kelompok data tersimpan di Supabase (${jam}).`);
+                if (manual) {
+                    showPengaturanMsg("msgCloudSync", `Berhasil mengirim ${json.saved || Object.keys(data).length} kelompok data ke Supabase.`, "success");
+                }
+                return true;
+            } catch (err) {
+                setCloudSyncUI("error", "Gagal Unggah", `Gagal mengirim data ke Supabase: ${err.message}`);
+                if (manual) showPengaturanMsg("msgCloudSync", "Gagal mengirim ke Supabase: " + err.message, "error");
+                return false;
+            }
+        }
+
+        async function sinkronkanDariCloud(manual) {
+            if (!isCloudSyncSupported()) {
+                setCloudSyncUI("local", "Mode Lokal", "Aplikasi dibuka langsung dari berkas lokal. Data tersimpan di browser ini.");
+                if (manual) showPengaturanMsg("msgCloudSync", "Aplikasi sedang dibuka dari berkas lokal (file://), bukan melalui Vercel.", "error");
+                return;
+            }
+
+            setCloudSyncUI("syncing", "Sinkronisasi...", "Menghubungkan ke Supabase...");
+            try {
+                const res = await fetch(CLOUD_SYNC_ENDPOINT, { method: "GET", cache: "no-store" });
+                const json = await res.json().catch(() => ({}));
+
+                if (json.code === "NOT_CONFIGURED") {
+                    cloudSyncReady = false;
+                    setCloudSyncUI("local", "Mode Lokal", json.message);
+                    if (manual) showPengaturanMsg("msgCloudSync", json.message, "error");
+                    return;
+                }
+
+                if (json.code === "TABLE_MISSING") {
+                    cloudSyncReady = false;
+                    setCloudSyncUI("warn", "Setup Tabel DB", json.message);
+                    if (manual) showPengaturanMsg("msgCloudSync", json.message, "error");
+                    return;
+                }
+
+                if (!res.ok || !json.ok) {
+                    throw new Error(json.message || `HTTP ${res.status}`);
+                }
+
+                const cloudData = json.data && typeof json.data === "object" ? json.data : {};
+                const cloudKeys = Object.keys(cloudData);
+
+                if (cloudKeys.length === 0) {
+                    // Database Supabase masih kosong -> unggah data lokal pertama kali agar tidak hilang
+                    cloudSyncReady = true;
+                    if (!isCloudViewOnly() && localStorage.getItem("arsip_belanja_tidar")) {
+                        const uploaded = await kirimSemuaDataKeCloud(false);
+                        if (uploaded && manual) {
+                            showPengaturanMsg("msgCloudSync", "Database Supabase masih kosong — data lokal perangkat ini telah diunggah sebagai data awal.", "success");
+                        }
+                    } else {
+                        cloudSyncLastAt = Date.now();
+                        setCloudSyncUI("ok", "Cloud Siap", "Terhubung ke Supabase (belum ada data di cloud).");
+                        if (manual) showPengaturanMsg("msgCloudSync", "Terhubung ke Supabase, tetapi belum ada data tersimpan di cloud.", "success");
+                    }
+                    return;
+                }
+
+                let changedCount = 0;
+                isApplyingCloudData = true;
+                try {
+                    cloudKeys.forEach((key) => {
+                        if (!CLOUD_SYNC_KEYS.has(key)) return;
+                        const nextVal = cloudData[key];
+                        if (typeof nextVal !== "string") return;
+                        if (localStorage.getItem(key) !== nextVal) {
+                            _nativeSetItem.call(localStorage, key, nextVal);
+                            changedCount++;
+                        }
+                    });
+                } finally {
+                    isApplyingCloudData = false;
+                }
+
+                cloudSyncReady = true;
+                cloudSyncLastAt = Date.now();
+                if (changedCount > 0) {
+                    refreshAllViewsAfterCloudSync();
+                }
+
+                const jam = formatJamSync(json.updatedAt || cloudSyncLastAt);
+                setCloudSyncUI(
+                    "ok",
+                    "Cloud Tersinkron",
+                    `Terhubung ke Supabase (${cloudKeys.length} kelompok data, pembaruan terakhir ${jam}).`
+                );
+                if (manual) {
+                    showPengaturanMsg(
+                        "msgCloudSync",
+                        changedCount > 0
+                            ? `Sinkronisasi berhasil: ${changedCount} kelompok data diperbarui dari Supabase.`
+                            : `Data sudah terbaru dan sinkron dengan Supabase (${cloudKeys.length} kelompok data).`,
+                        "success"
+                    );
+                }
+            } catch (err) {
+                setCloudSyncUI("error", "Offline / Lokal", `Tidak dapat menghubungi server sync (${err.message}). Data tetap tersimpan lokal.`);
+                if (manual) showPengaturanMsg("msgCloudSync", "Gagal terhubung ke cloud: " + err.message, "error");
+            }
+        }
+
+        // Intercept perubahan localStorage untuk key aplikasi agar otomatis tersimpan ke Supabase
+        Storage.prototype.setItem = function(key, value) {
+            _nativeSetItem.call(this, key, value);
+            if (this === window.localStorage && cloudSyncReady && !isApplyingCloudData && !isCloudViewOnly() && CLOUD_SYNC_KEYS.has(String(key))) {
+                pendingCloudDeletes.delete(String(key));
+                pendingCloudUpserts.set(String(key), String(value));
+                scheduleCloudPush();
+            }
+        };
+
+        Storage.prototype.removeItem = function(key) {
+            _nativeRemoveItem.call(this, key);
+            if (this === window.localStorage && cloudSyncReady && !isApplyingCloudData && !isCloudViewOnly() && CLOUD_SYNC_KEYS.has(String(key))) {
+                pendingCloudUpserts.delete(String(key));
+                pendingCloudDeletes.add(String(key));
+                scheduleCloudPush();
+            }
+        };
+
+        window.addEventListener("pagehide", function() {
+            if (pendingCloudUpserts.size > 0 || pendingCloudDeletes.size > 0) {
+                flushCloudQueue(true);
+            }
+        });
+
+        document.addEventListener("visibilitychange", function() {
+            if (document.visibilityState === "visible" && cloudSyncReady && pendingCloudUpserts.size === 0 && pendingCloudDeletes.size === 0) {
+                if (Date.now() - cloudSyncLastAt > 15000) {
+                    sinkronkanDariCloud(false);
+                }
+            }
+        });
+
         window.onload = function() {
             migrasiAksesPengguna();
             migrasiAkunNIP();
@@ -8096,6 +8480,7 @@
             updateFormPad();
             checkAuthSession();
             initData();
+            sinkronkanDariCloud(false);
         };
     </script>
 </body>
