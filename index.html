@@ -8114,9 +8114,14 @@
         });
 
         // ============================================================
-        // SINKRONISASI CLOUD SUPABASE (melalui Vercel API /api/sync)
+        // SINKRONISASI CLOUD SUPABASE (koneksi langsung ke REST API Supabase)
         // ============================================================
-        const CLOUD_SYNC_ENDPOINT = "/api/sync";
+        const SUPABASE_CONFIG = {
+            url: "https://oggymvyatcwtlipdlovz.supabase.co",
+            publishableKey: "sb_publishable_AVjSmEdpuc5-shsABdjtVg_r212Jx3C",
+            anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9nZ3ltdnlhdGN3dGxpcGRsb3Z6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0MzY5MzEsImV4cCI6MjExMzAxMjkzMX0.LpNXT4Wupot6PgiTIdAfKY8yhkN-JUqXhhrV9BJboMY",
+            table: "anggarankuy_store"
+        };
         const CLOUD_SYNC_KEYS = new Set(BACKUP_DATA_KEYS);
         const _nativeSetItem = Storage.prototype.setItem;
         const _nativeRemoveItem = Storage.prototype.removeItem;
@@ -8134,7 +8139,89 @@
         }
 
         function isCloudSyncSupported() {
-            return window.location.protocol === "http:" || window.location.protocol === "https:";
+            return Boolean(SUPABASE_CONFIG.url && (SUPABASE_CONFIG.publishableKey || SUPABASE_CONFIG.anonKey));
+        }
+
+        function getSupabaseKeyCandidates() {
+            const candidates = [];
+            if (SUPABASE_CONFIG.publishableKey) {
+                candidates.push({
+                    name: "publishable",
+                    headers: { apikey: SUPABASE_CONFIG.publishableKey }
+                });
+            }
+            if (SUPABASE_CONFIG.anonKey) {
+                candidates.push({
+                    name: "anon",
+                    headers: {
+                        apikey: SUPABASE_CONFIG.anonKey,
+                        Authorization: `Bearer ${SUPABASE_CONFIG.anonKey}`
+                    }
+                });
+            }
+            return candidates;
+        }
+
+        async function supabaseDirectRequest(path, options = {}) {
+            const baseUrl = String(SUPABASE_CONFIG.url || "").trim().replace(/\/+$/, "");
+            const candidates = getSupabaseKeyCandidates();
+            if (!baseUrl || candidates.length === 0) {
+                return { ok: false, status: 0, text: "Konfigurasi URL/API key Supabase belum diisi.", json: null };
+            }
+
+            let lastResult = null;
+            for (const candidate of candidates) {
+                const headers = {
+                    ...candidate.headers,
+                    ...(options.headers || {})
+                };
+                const res = await fetch(`${baseUrl}/rest/v1/${path}`, {
+                    method: options.method || "GET",
+                    headers,
+                    body: options.body,
+                    cache: "no-store",
+                    keepalive: !!options.keepalive
+                });
+                const text = await res.text();
+                let json = null;
+                if (text) {
+                    try { json = JSON.parse(text); } catch (e) { json = null; }
+                }
+                lastResult = { ok: res.ok, status: res.status, keyMode: candidate.name, text, json };
+                if (res.status !== 401) {
+                    return lastResult;
+                }
+            }
+            return lastResult;
+        }
+
+        function isSupabaseTableMissing(result) {
+            if (!result) return false;
+            const body = String(result.text || "");
+            return (
+                result.status === 404 ||
+                body.includes("PGRST205") ||
+                body.includes("42P01")
+            );
+        }
+
+        function isSupabasePermissionDenied(result) {
+            if (!result) return false;
+            const body = String(result.text || "").toLowerCase();
+            return (
+                result.status === 401 ||
+                result.status === 403 ||
+                body.includes("42501") ||
+                body.includes("permission denied") ||
+                body.includes("row-level security")
+            );
+        }
+
+        function extractSupabaseErrorMessage(result) {
+            if (!result) return "Tidak ada respons dari Supabase.";
+            if (result.json && result.json.message) return result.json.message;
+            if (result.text) return result.text.slice(0, 220);
+            return `HTTP ${result.status}`;
         }
 
         function formatJamSync(isoOrTs) {
@@ -8239,28 +8326,36 @@
             setCloudSyncUI("syncing", "Menyimpan...", "Menyimpan perubahan ke cloud Supabase...");
 
             try {
+                const nowIso = new Date().toISOString();
+                const updatedBy = getCurrentCloudActor();
                 if (items.length > 0) {
-                    const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+                    const payload = items.map(({ key, value }) => ({
+                        key,
+                        value,
+                        updated_at: nowIso,
+                        updated_by: updatedBy
+                    }));
+                    const res = await supabaseDirectRequest(`${SUPABASE_CONFIG.table}?on_conflict=key`, {
                         method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ items, updatedBy: getCurrentCloudActor() }),
+                        headers: {
+                            "Content-Type": "application/json",
+                            Prefer: "resolution=merge-duplicates,return=minimal"
+                        },
+                        body: JSON.stringify(payload),
                         keepalive: !!useKeepalive
                     });
-                    const json = await res.json().catch(() => ({}));
-                    if (!res.ok || !json.ok) {
-                        throw new Error(json.message || `HTTP ${res.status}`);
+                    if (!res.ok) {
+                        throw new Error(extractSupabaseErrorMessage(res));
                     }
                 }
                 if (deletes.length > 0) {
-                    const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+                    const encodedList = deletes.map((k) => encodeURIComponent(k)).join(",");
+                    const res = await supabaseDirectRequest(`${SUPABASE_CONFIG.table}?key=in.(${encodedList})`, {
                         method: "DELETE",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ keys: deletes }),
                         keepalive: !!useKeepalive
                     });
-                    const json = await res.json().catch(() => ({}));
-                    if (!res.ok || !json.ok) {
-                        throw new Error(json.message || `HTTP ${res.status}`);
+                    if (!res.ok) {
+                        throw new Error(extractSupabaseErrorMessage(res));
                     }
                 }
                 cloudSyncLastAt = Date.now();
@@ -8285,7 +8380,7 @@
 
         async function kirimSemuaDataKeCloud(manual) {
             if (!isCloudSyncSupported()) {
-                if (manual) showPengaturanMsg("msgCloudSync", "Sinkronisasi cloud hanya tersedia saat aplikasi dibuka melalui alamat web (Vercel).", "error");
+                if (manual) showPengaturanMsg("msgCloudSync", "Konfigurasi koneksi Supabase belum diisi.", "error");
                 return false;
             }
             if (isCloudViewOnly()) {
@@ -8300,40 +8395,59 @@
                 return false;
             }
 
-            const data = {};
+            const nowIso = new Date().toISOString();
+            const updatedBy = getCurrentCloudActor();
+            const payload = [];
             BACKUP_DATA_KEYS.forEach((key) => {
                 const value = localStorage.getItem(key);
-                if (value !== null) data[key] = value;
+                if (value !== null) {
+                    payload.push({
+                        key,
+                        value,
+                        updated_at: nowIso,
+                        updated_by: updatedBy
+                    });
+                }
             });
 
-            if (Object.keys(data).length === 0) {
+            if (payload.length === 0) {
                 if (manual) showPengaturanMsg("msgCloudSync", "Tidak ada data lokal untuk dikirim ke cloud.", "error");
                 return false;
             }
 
             setCloudSyncUI("syncing", "Mengunggah...", "Mengirim seluruh data lokal ke Supabase...");
             try {
-                const res = await fetch(CLOUD_SYNC_ENDPOINT, {
+                const res = await supabaseDirectRequest(`${SUPABASE_CONFIG.table}?on_conflict=key`, {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ data, updatedBy: getCurrentCloudActor() })
+                    headers: {
+                        "Content-Type": "application/json",
+                        Prefer: "resolution=merge-duplicates,return=minimal"
+                    },
+                    body: JSON.stringify(payload)
                 });
-                const json = await res.json().catch(() => ({}));
-                if (json.code === "TABLE_MISSING") {
+                if (isSupabaseTableMissing(res)) {
                     cloudSyncReady = false;
-                    setCloudSyncUI("warn", "Tabel Belum Siap", json.message);
-                    if (manual) showPengaturanMsg("msgCloudSync", json.message, "error");
+                    const msg = `Tabel public.${SUPABASE_CONFIG.table} belum dibuat di Supabase. Jalankan file supabase/schema.sql di SQL Editor Supabase.`;
+                    setCloudSyncUI("warn", "Tabel Belum Siap", msg);
+                    if (manual) showPengaturanMsg("msgCloudSync", msg, "error");
                     return false;
                 }
-                if (!res.ok || !json.ok) {
-                    throw new Error(json.message || `HTTP ${res.status}`);
+                if (isSupabasePermissionDenied(res)) {
+                    cloudSyncReady = false;
+                    const msg = `Akses tulis ke tabel public.${SUPABASE_CONFIG.table} ditolak oleh RLS/GRANT Supabase. Jalankan ulang supabase/schema.sql di SQL Editor Supabase.`;
+                    setCloudSyncUI("warn", "Izin RLS / DB", msg);
+                    if (manual) showPengaturanMsg("msgCloudSync", msg, "error");
+                    return false;
+                }
+                if (!res.ok) {
+                    throw new Error(extractSupabaseErrorMessage(res));
                 }
                 cloudSyncReady = true;
                 cloudSyncLastAt = Date.now();
                 const jam = formatJamSync(cloudSyncLastAt);
-                setCloudSyncUI("ok", "Cloud Tersinkron", `${json.saved || Object.keys(data).length} kelompok data tersimpan di Supabase (${jam}).`);
+                setCloudSyncUI("ok", "Cloud Tersinkron", `${payload.length} kelompok data tersimpan di Supabase (${jam}).`);
                 if (manual) {
-                    showPengaturanMsg("msgCloudSync", `Berhasil mengirim ${json.saved || Object.keys(data).length} kelompok data ke Supabase.`, "success");
+                    showPengaturanMsg("msgCloudSync", `Berhasil mengirim ${payload.length} kelompok data ke Supabase.`, "success");
                 }
                 return true;
             } catch (err) {
@@ -8345,35 +8459,50 @@
 
         async function sinkronkanDariCloud(manual) {
             if (!isCloudSyncSupported()) {
-                setCloudSyncUI("local", "Mode Lokal", "Aplikasi dibuka langsung dari berkas lokal. Data tersimpan di browser ini.");
-                if (manual) showPengaturanMsg("msgCloudSync", "Aplikasi sedang dibuka dari berkas lokal (file://), bukan melalui Vercel.", "error");
+                setCloudSyncUI("local", "Mode Lokal", "Konfigurasi Supabase belum diatur. Data tersimpan di browser ini.");
+                if (manual) showPengaturanMsg("msgCloudSync", "Konfigurasi koneksi Supabase belum diatur.", "error");
                 return;
             }
 
-            setCloudSyncUI("syncing", "Sinkronisasi...", "Menghubungkan ke Supabase...");
+            setCloudSyncUI("syncing", "Sinkronisasi...", "Menghubungkan langsung ke Supabase...");
             try {
-                const res = await fetch(CLOUD_SYNC_ENDPOINT, { method: "GET", cache: "no-store" });
-                const json = await res.json().catch(() => ({}));
+                const res = await supabaseDirectRequest(
+                    `${SUPABASE_CONFIG.table}?select=key,value,updated_at,updated_by&order=updated_at.desc`,
+                    { method: "GET" }
+                );
 
-                if (json.code === "NOT_CONFIGURED") {
+                if (isSupabaseTableMissing(res)) {
                     cloudSyncReady = false;
-                    setCloudSyncUI("local", "Mode Lokal", json.message);
-                    if (manual) showPengaturanMsg("msgCloudSync", json.message, "error");
+                    const msg = `Supabase sudah terhubung langsung, tetapi tabel public.${SUPABASE_CONFIG.table} belum dibuat. Jalankan file supabase/schema.sql di SQL Editor Supabase.`;
+                    setCloudSyncUI("warn", "Setup Tabel DB", msg);
+                    if (manual) showPengaturanMsg("msgCloudSync", msg, "error");
                     return;
                 }
 
-                if (json.code === "TABLE_MISSING") {
+                if (isSupabasePermissionDenied(res)) {
                     cloudSyncReady = false;
-                    setCloudSyncUI("warn", "Setup Tabel DB", json.message);
-                    if (manual) showPengaturanMsg("msgCloudSync", json.message, "error");
+                    const msg = `Supabase sudah terhubung, tetapi izin akses anon (RLS/GRANT) untuk tabel public.${SUPABASE_CONFIG.table} belum aktif. Jalankan supabase/schema.sql di SQL Editor Supabase.`;
+                    setCloudSyncUI("warn", "Setup RLS / DB", msg);
+                    if (manual) showPengaturanMsg("msgCloudSync", msg, "error");
                     return;
                 }
 
-                if (!res.ok || !json.ok) {
-                    throw new Error(json.message || `HTTP ${res.status}`);
+                if (!res.ok) {
+                    throw new Error(extractSupabaseErrorMessage(res));
                 }
 
-                const cloudData = json.data && typeof json.data === "object" ? json.data : {};
+                const rows = Array.isArray(res.json) ? res.json : [];
+                const cloudData = {};
+                let latestUpdatedAt = null;
+                rows.forEach((row) => {
+                    if (row && CLOUD_SYNC_KEYS.has(row.key) && typeof row.value === "string") {
+                        cloudData[row.key] = row.value;
+                        if (!latestUpdatedAt && row.updated_at) {
+                            latestUpdatedAt = row.updated_at;
+                        }
+                    }
+                });
+
                 const cloudKeys = Object.keys(cloudData);
 
                 if (cloudKeys.length === 0) {
@@ -8386,8 +8515,8 @@
                         }
                     } else {
                         cloudSyncLastAt = Date.now();
-                        setCloudSyncUI("ok", "Cloud Siap", "Terhubung ke Supabase (belum ada data di cloud).");
-                        if (manual) showPengaturanMsg("msgCloudSync", "Terhubung ke Supabase, tetapi belum ada data tersimpan di cloud.", "success");
+                        setCloudSyncUI("ok", "Cloud Siap", "Terhubung langsung ke Supabase (belum ada data di cloud).");
+                        if (manual) showPengaturanMsg("msgCloudSync", "Terhubung langsung ke Supabase, tetapi belum ada data tersimpan di cloud.", "success");
                     }
                     return;
                 }
@@ -8414,11 +8543,11 @@
                     refreshAllViewsAfterCloudSync();
                 }
 
-                const jam = formatJamSync(json.updatedAt || cloudSyncLastAt);
+                const jam = formatJamSync(latestUpdatedAt || cloudSyncLastAt);
                 setCloudSyncUI(
                     "ok",
                     "Cloud Tersinkron",
-                    `Terhubung ke Supabase (${cloudKeys.length} kelompok data, pembaruan terakhir ${jam}).`
+                    `Terhubung langsung ke Supabase (${cloudKeys.length} kelompok data, pembaruan terakhir ${jam}).`
                 );
                 if (manual) {
                     showPengaturanMsg(
@@ -8430,8 +8559,8 @@
                     );
                 }
             } catch (err) {
-                setCloudSyncUI("error", "Offline / Lokal", `Tidak dapat menghubungi server sync (${err.message}). Data tetap tersimpan lokal.`);
-                if (manual) showPengaturanMsg("msgCloudSync", "Gagal terhubung ke cloud: " + err.message, "error");
+                setCloudSyncUI("error", "Offline / Lokal", `Tidak dapat menghubungi Supabase (${err.message}). Data tetap tersimpan lokal.`);
+                if (manual) showPengaturanMsg("msgCloudSync", "Gagal terhubung ke Supabase: " + err.message, "error");
             }
         }
 

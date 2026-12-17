@@ -8,16 +8,13 @@ Aplikasi web satu halaman untuk pencatatan arsip belanja dan monitoring realisas
 - **Laporan Realisasi Anggaran** — ringkasan pagu, realisasi, sisa pagu, dan persentase realisasi per kategori belanja (Januari–Desember).
 - **Ekspor Excel** — unduh data arsip maupun laporan realisasi dalam format `.xlsx` (SheetJS).
 - **Link Tampil Saja** — bagikan tautan mode hanya-baca.
-- **Sinkronisasi Cloud (Supabase)** — data tersinkronisasi otomatis antar-perangkat melalui endpoint `/api/sync` di Vercel dengan fallback `localStorage`.
+- **Sinkronisasi Cloud (Supabase)** — data tersinkronisasi otomatis antar-perangkat langsung melalui REST API Supabase (`SUPABASE_CONFIG` di `index.html`) dengan fallback `localStorage`.
 
-## Setup Supabase (Vercel)
+## Setup Supabase
 
-1. Jalankan skrip SQL di `supabase/schema.sql` melalui **Supabase Dashboard → SQL Editor**.
-2. Pastikan Environment Variables berikut terpasang di Vercel:
-   - `SUPABASE_URL`
-   - `SUPABASE_ANON_KEY`
-   - `SUPABASE_PUBLISHABLE_KEY`
-   - `SUPABASE_SECRET_KEY`
+1. Jalankan skrip SQL di `supabase/schema.sql` melalui **Supabase Dashboard → SQL Editor** pada proyek `oggymvyatcwtlipdlovz`.
+2. Koneksi langsung di `index.html` hanya menggunakan **URL + publishable/anon key publik** (tidak menyimpan `secret key` di sisi browser).
+3. Endpoint serverless opsional `api/sync.js` tetap tersedia di Vercel jika suatu saat ingin menggunakan mode server-side dengan Environment Variables (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`).
 
 ## Menjalankan
 
